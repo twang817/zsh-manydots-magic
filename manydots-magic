@@ -44,7 +44,7 @@ manydots-magic.self-insert() {
         [[ $words[-1] == (|*[/=]|[\<\>=]\().. ]]
     }
     then
-        [[ "$LASTWIDGET" == (self-insert|backward-delete-char|autosuggest-suggest) ]] &&
+        [[ "$LASTWIDGET" == (self-insert|backward-delete-char|vi-backward-delete-char|autosuggest-suggest) ]] &&
         zstyle -s ':manydots-magic' magic-count magic_count
         zstyle ':manydots-magic' magic-count $((magic_count+1))
         LBUFFER="$LBUFFER/."
@@ -54,7 +54,7 @@ manydots-magic.self-insert() {
 
     # cancel expansion if it does not seem right
     if [[ "$KEYS" != [=/,:\;\|\&\<\>\(\)\[\]{}^~\'\"\`[:space:]]* &&
-        "$LASTWIDGET" == (self-insert|backward-delete-char|autosuggest-suggest) && "$LBUFFER" == *../.. ]] && {
+        "$LASTWIDGET" == (self-insert|backward-delete-char|vi-backward-delete-char|autosuggest-suggest) && "$LBUFFER" == *../.. ]] && {
         zstyle -s ':manydots-magic' magic-count magic_count
         [[ "$magic_count" -gt 0 ]]
     }
@@ -73,10 +73,19 @@ manydots-magic.backward-delete-char() {
     setopt extended_glob warn_create_global typeset_silent \
         no_short_loops rc_quotes no_auto_pushd
 
+    # This widget is aliased under both backward-delete-char (emacs
+    # keymap) and vi-backward-delete-char (viins). Pick the fallback
+    # matching the invoking widget so each keymap keeps its own delete
+    # semantics; the glob match survives wrapper renames such as
+    # autosuggest-orig-1-vi-backward-delete-char.
     local bdc
-    zstyle -s ':manydots-magic' backward-delete-char-function bdc
+    if [[ $WIDGET == *vi-backward-delete-char ]]; then
+        zstyle -s ':manydots-magic' vi-backward-delete-char-function bdc
+    else
+        zstyle -s ':manydots-magic' backward-delete-char-function bdc
+    fi
 
-    if [[ "$LASTWIDGET" == (self-insert|backward-delete-char|autosuggest-suggest) && "$LBUFFER" == *../.. ]] && {
+    if [[ "$LASTWIDGET" == (self-insert|backward-delete-char|vi-backward-delete-char|autosuggest-suggest) && "$LBUFFER" == *../.. ]] && {
         local magic_count
         zstyle -s ':manydots-magic' magic-count magic_count
         [[ "$magic_count" -gt 0 ]]
@@ -119,6 +128,19 @@ manydots-magic.on() {
     zstyle ':manydots-magic' backward-delete-char-function "$bdc"
     zle -A manydots-magic.backward-delete-char backward-delete-char
 
+    # viins binds ^?/^H to vi-backward-delete-char instead of
+    # backward-delete-char, so wrap it too; otherwise the /.. chunk
+    # delete never fires in vi insert mode (knu/zsh-manydots-magic#6).
+    local vbdc=$widgets[vi-backward-delete-char]
+    if [[ $vbdc = "builtin" ]]; then
+        vbdc=.vi-backward-delete-char
+    else
+        vbdc=${vbdc#user:}
+        zle -la "$vbdc" || zle -N "$vbdc"
+    fi
+    zstyle ':manydots-magic' vi-backward-delete-char-function "$vbdc"
+    zle -A manydots-magic.backward-delete-char vi-backward-delete-char
+
     zstyle ':manydots-magic' magic-count 0
 
     return 0
@@ -129,13 +151,16 @@ manydots-magic.off() {
     setopt extended_glob warn_create_global typeset_silent \
         no_short_loops rc_quotes no_auto_pushd
 
-    local si bdc
+    local si bdc vbdc
 
     zstyle -s ':manydots-magic' self-insert-function si
     [[ -n "$si" ]] && zle -A "$si" self-insert
 
     zstyle -s ':manydots-magic' backward-delete-char-function bdc
     [[ -n "$bdc" ]] && zle -A "$bdc" backward-delete-char
+
+    zstyle -s ':manydots-magic' vi-backward-delete-char-function vbdc
+    [[ -n "$vbdc" ]] && zle -A "$vbdc" vi-backward-delete-char
 
     zstyle ':manydots-magic' magic-count 0
 
